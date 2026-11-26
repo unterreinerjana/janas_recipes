@@ -1,5 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import Icon from '../components/Icon.astro';
+import { categoryIcon } from '../categories';
 
 // Load all recipe markdown files from the /recipes folder
 const recipeFiles = import.meta.glob('../../recipes/*.md', { eager: true });
@@ -20,23 +22,25 @@ interface RecipeModule {
 
 // Normalize text for searching: lowercase, strip accents/umlauts so "kase" finds "Käse"
 const normalize = (text: string) =>
-  text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
+  text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
 
 const recipes = Object.entries(recipeFiles).map(([filepath, mod]) => {
   const module = mod as RecipeModule;
   // Derive slug from filename, e.g. ../../recipes/banana-bread.md -> banana-bread
   const slug = filepath.split('/').pop()?.replace(/\.md$/, '') ?? '';
+  const category = module.frontmatter.category ?? '';
   return {
     slug,
     title: module.frontmatter.title,
-    tags: module.frontmatter.tags ?? [],
-    category: module.frontmatter.category ?? '',
+    // Tags that only repeat the category are not shown
+    tags: (module.frontmatter.tags ?? []).filter((tag) => tag.toLowerCase() !== category.toLowerCase()),
+    category,
     created: module.frontmatter.created ?? '',
     updated: module.frontmatter.updated ?? '',
     searchText: normalize([
       module.frontmatter.title,
       ...(module.frontmatter.tags ?? []),
-      module.frontmatter.category ?? '',
+      category,
       module.rawContent?.() ?? '',
     ].join(' ')),
   };
@@ -52,32 +56,16 @@ recipes.sort((a, b) => {
   return new Date(dateB).getTime() - new Date(dateA).getTime();
 });
 
-// Group recipes by category for the overview tab
-const byCategory: Record<string, typeof recipes> = {};
-for (const recipe of recipes) {
-  const cat = recipe.category || 'Sonstige';
-  if (!byCategory[cat]) byCategory[cat] = [];
-  byCategory[cat].push(recipe);
-}
-const sortedCategoryKeys = Object.keys(byCategory).sort();
-
 // Collect unique categories for the filter buttons
 const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].sort();
 ---
 
-<Layout title="Alle Rezepte">
+<Layout title="Alle Rezepte" active="rezepte">
   <div class="container">
-    <h1 class="page-title">Alle Rezepte</h1>
+    <h1 class="visually-hidden">Alle Rezepte</h1>
 
-    <div class="tabs">
-      <button class="tab-btn active" data-tab="overview">Übersicht</button>
-      <button class="tab-btn" data-tab="bycategory">Nach Kategorie</button>
-    </div>
-
-    <!-- Tab: Übersicht -->
-    <div id="tab-overview" class="tab-panel">
-      <p class="page-subtitle" id="recipe-count">{recipes.length} Rezept{recipes.length !== 1 ? 'e' : ''} in der Sammlung</p>
-
+    <div class="search-field">
+      <Icon name="search" size={20} class="search-icon" />
       <input
         type="search"
         id="recipe-search"
@@ -86,69 +74,44 @@ const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].so
         aria-label="Rezepte durchsuchen"
         autocomplete="off"
       />
+    </div>
 
-      <div class="category-filter">
-        <button class="filter-btn active" data-category="">Alle</button>
-        {categories.map(cat => (
-          <button class="filter-btn" data-category={cat}>{cat}</button>
-        ))}
-      </div>
+    <div class="category-filter">
+      <button class="filter-btn active" data-category="">Alle</button>
+      {categories.map(cat => (
+        <button class="filter-btn" data-category={cat}>{cat}</button>
+      ))}
+    </div>
 
-      <div class="recipe-grid" id="recipe-grid">
-        {recipes.map((recipe) => (
-          <article class="recipe-card" data-category={recipe.category} data-search={recipe.searchText}>
+    <p class="page-subtitle" id="recipe-count">{recipes.length} Rezept{recipes.length !== 1 ? 'e' : ''}</p>
+
+    <div class="recipe-grid" id="recipe-grid">
+      {recipes.map((recipe) => (
+        <article class="recipe-card" data-category={recipe.category} data-search={recipe.searchText}>
+          <div class="icon-tile">
+            <Icon name={categoryIcon(recipe.category)} size={26} />
+          </div>
+          <div class="recipe-card-body">
             <!-- The link covers the whole card (see .recipe-card h2 a::after) -->
             <h2><a href={`${import.meta.env.BASE_URL}/recipes/${recipe.slug}`}>{recipe.title}</a></h2>
             {(recipe.category || recipe.tags.length > 0) && (
               <div class="recipe-meta">
                 {recipe.category && <span class="recipe-category">{recipe.category}</span>}
-                {recipe.tags
-                  .filter((tag) => tag.toLowerCase() !== recipe.category.toLowerCase())
-                  .map((tag) => (
-                    <span class="tag">{tag}</span>
-                  ))}
+                {recipe.tags.map((tag) => (
+                  <span class="tag">{tag}</span>
+                ))}
               </div>
             )}
-          </article>
-        ))}
-      </div>
-      <p class="no-results hidden" id="no-results">Keine Rezepte gefunden.</p>
-    </div>
-
-    <!-- Tab: Nach Kategorie -->
-    <div id="tab-bycategory" class="tab-panel hidden">
-      {sortedCategoryKeys.map(cat => (
-        <section class="category-section">
-          <h2 class="category-heading">{cat}</h2>
-          <ul class="category-recipe-list">
-            {byCategory[cat].map(recipe => (
-              <li>
-                <a href={`${import.meta.env.BASE_URL}/recipes/${recipe.slug}`}>{recipe.title}</a>
-              </li>
-            ))}
-          </ul>
-        </section>
+          </div>
+        </article>
       ))}
     </div>
-
+    <p class="no-results hidden" id="no-results">Keine Rezepte gefunden.</p>
   </div>
 </Layout>
 
 <script>
-  // Tab switching
-  const tabBtns = document.querySelectorAll<HTMLButtonElement>('.tab-btn');
-  const tabPanels = document.querySelectorAll<HTMLElement>('.tab-panel');
-
-  tabBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      tabBtns.forEach(b => b.classList.remove('active'));
-      tabPanels.forEach(p => p.classList.add('hidden'));
-      btn.classList.add('active');
-      document.getElementById(`tab-${btn.dataset.tab}`)?.classList.remove('hidden');
-    });
-  });
-
-  // Search + category filter (overview tab)
+  // Search + category filter
   const buttons = document.querySelectorAll<HTMLButtonElement>('.filter-btn');
   const cards = document.querySelectorAll<HTMLElement>('.recipe-card');
   const countEl = document.getElementById('recipe-count');
@@ -156,7 +119,7 @@ const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].so
   const noResults = document.getElementById('no-results');
 
   const normalize = (text: string) =>
-    text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
+    text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
 
   let selectedCategory = '';
 
@@ -174,22 +137,36 @@ const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].so
     });
 
     if (countEl) {
-      countEl.textContent = `${visible} Rezept${visible !== 1 ? 'e' : ''} in der Sammlung`;
+      countEl.textContent = `${visible} Rezept${visible !== 1 ? 'e' : ''}`;
     }
     noResults?.classList.toggle('hidden', visible > 0);
+  }
+
+  function selectCategory(category: string) {
+    selectedCategory = category;
+    buttons.forEach(b => b.classList.toggle('active', (b.dataset.category ?? '') === selectedCategory));
+
+    // Keep the filter in the address (?kategorie=…), so the "Kategorien" page can link to it
+    const url = new URL(location.href);
+    if (selectedCategory) url.searchParams.set('kategorie', selectedCategory);
+    else url.searchParams.delete('kategorie');
+    history.replaceState(null, '', url);
+
+    applyFilters();
   }
 
   buttons.forEach(btn => {
     btn.addEventListener('click', () => {
       const category = btn.dataset.category ?? '';
       // Tapping the active filter again switches it off (back to "Alle")
-      selectedCategory = category && category === selectedCategory ? '' : category;
-      buttons.forEach(b => b.classList.toggle('active', (b.dataset.category ?? '') === selectedCategory));
-      applyFilters();
+      selectCategory(category && category === selectedCategory ? '' : category);
     });
   });
 
   searchInput?.addEventListener('input', applyFilters);
-  // Re-apply in case the browser restored a previous search value
-  applyFilters();
+
+  // Start with the category from the address, if it exists
+  const fromUrl = new URLSearchParams(location.search).get('kategorie') ?? '';
+  const known = Array.from(buttons).some(b => b.dataset.category === fromUrl);
+  selectCategory(known ? fromUrl : '');
 </script>
