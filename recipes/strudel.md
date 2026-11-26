@@ -1,7 +1,7 @@
 ﻿---
 title: Strudel
 tags: [Gebäck, Strudel, süß]
-category: Dessert
+category: Gebäck
 created: 2026-04-03
 updated: 2026-04-03
 ---
