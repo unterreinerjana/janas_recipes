@@ -15,7 +15,12 @@ interface RecipeFrontmatter {
 interface RecipeModule {
   frontmatter: RecipeFrontmatter;
   url?: string;
+  rawContent?: () => string;
 }
+
+// Normalize text for searching: lowercase, strip accents/umlauts so "kase" finds "Käse"
+const normalize = (text: string) =>
+  text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 
 const recipes = Object.entries(recipeFiles).map(([filepath, mod]) => {
   const module = mod as RecipeModule;
@@ -28,6 +33,12 @@ const recipes = Object.entries(recipeFiles).map(([filepath, mod]) => {
     category: module.frontmatter.category ?? '',
     created: module.frontmatter.created ?? '',
     updated: module.frontmatter.updated ?? '',
+    searchText: normalize([
+      module.frontmatter.title,
+      ...(module.frontmatter.tags ?? []),
+      module.frontmatter.category ?? '',
+      module.rawContent?.() ?? '',
+    ].join(' ')),
   };
 });
 
@@ -67,6 +78,15 @@ const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].so
     <div id="tab-overview" class="tab-panel">
       <p class="page-subtitle" id="recipe-count">{recipes.length} Rezept{recipes.length !== 1 ? 'e' : ''} in der Sammlung</p>
 
+      <input
+        type="search"
+        id="recipe-search"
+        class="search-input"
+        placeholder="Rezepte durchsuchen (Titel, Zutaten, Tags …)"
+        aria-label="Rezepte durchsuchen"
+        autocomplete="off"
+      />
+
       <div class="category-filter">
         <button class="filter-btn active" data-category="">Alle</button>
         {categories.map(cat => (
@@ -76,7 +96,7 @@ const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].so
 
       <div class="recipe-grid" id="recipe-grid">
         {recipes.map((recipe) => (
-          <article class="recipe-card" data-category={recipe.category}>
+          <article class="recipe-card" data-category={recipe.category} data-search={recipe.searchText}>
             <h2><a href={`${import.meta.env.BASE_URL}/recipes/${recipe.slug}`}>{recipe.title}</a></h2>
             <div class="recipe-meta">
               {recipe.category && <span class="recipe-category">{recipe.category}</span>}
@@ -94,6 +114,7 @@ const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].so
           </article>
         ))}
       </div>
+      <p class="no-results hidden" id="no-results">Keine Rezepte gefunden.</p>
     </div>
 
     <!-- Tab: Nach Kategorie -->
@@ -129,28 +150,47 @@ const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].so
     });
   });
 
-  // Category filter (overview tab)
+  // Search + category filter (overview tab)
   const buttons = document.querySelectorAll<HTMLButtonElement>('.filter-btn');
   const cards = document.querySelectorAll<HTMLElement>('.recipe-card');
   const countEl = document.getElementById('recipe-count');
+  const searchInput = document.getElementById('recipe-search') as HTMLInputElement | null;
+  const noResults = document.getElementById('no-results');
+
+  const normalize = (text: string) =>
+    text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
+
+  let selectedCategory = '';
+
+  function applyFilters() {
+    const terms = normalize(searchInput?.value ?? '').split(/\s+/).filter(Boolean);
+
+    let visible = 0;
+    cards.forEach(card => {
+      const categoryMatch = !selectedCategory || card.dataset.category === selectedCategory;
+      const haystack = card.dataset.search ?? '';
+      const searchMatch = terms.every(term => haystack.includes(term));
+      const match = categoryMatch && searchMatch;
+      card.style.display = match ? '' : 'none';
+      if (match) visible++;
+    });
+
+    if (countEl) {
+      countEl.textContent = `${visible} Rezept${visible !== 1 ? 'e' : ''} in der Sammlung`;
+    }
+    noResults?.classList.toggle('hidden', visible > 0);
+  }
 
   buttons.forEach(btn => {
     btn.addEventListener('click', () => {
-      const selected = btn.dataset.category ?? '';
-
+      selectedCategory = btn.dataset.category ?? '';
       buttons.forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-
-      let visible = 0;
-      cards.forEach(card => {
-        const match = !selected || card.dataset.category === selected;
-        card.style.display = match ? '' : 'none';
-        if (match) visible++;
-      });
-
-      if (countEl) {
-        countEl.textContent = `${visible} Rezept${visible !== 1 ? 'e' : ''} in der Sammlung`;
-      }
+      applyFilters();
     });
   });
+
+  searchInput?.addEventListener('input', applyFilters);
+  // Re-apply in case the browser restored a previous search value
+  applyFilters();
 </script>
