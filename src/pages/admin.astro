@@ -138,7 +138,8 @@ const existingRecipes = Object.entries(recipeFiles).map(([filepath, rawContent])
     el.className = `status-msg ${type}`;
   }
 
-  async function saveRecipe(content: string, btn: HTMLButtonElement, statusEl: HTMLElement, btnLabel: string) {
+  // `slug` is only set when editing, so the worker updates exactly that file
+  async function saveRecipe(content: string, btn: HTMLButtonElement, statusEl: HTMLElement, btnLabel: string, slug?: string) {
     let password = getPassword() ?? promptForPassword();
     if (!password) {
       showStatus(statusEl, 'Passwort wird benötigt.', 'error');
@@ -155,7 +156,7 @@ const existingRecipes = Object.entries(recipeFiles).map(([filepath, rawContent])
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${password}`,
         },
-        body: JSON.stringify({ content }),
+        body: JSON.stringify(slug ? { content, slug } : { content }),
       });
 
       if (response.ok) {
@@ -211,7 +212,7 @@ const existingRecipes = Object.entries(recipeFiles).map(([filepath, rawContent])
     editStatus.textContent = '';
     const content = editTextarea.value.trim();
     if (!content) { showStatus(editStatus, 'Inhalt darf nicht leer sein.', 'error'); return; }
-    await saveRecipe(content, editBtn, editStatus, 'Änderungen speichern');
+    await saveRecipe(content, editBtn, editStatus, 'Änderungen speichern', select.value);
   });
 </script>
 

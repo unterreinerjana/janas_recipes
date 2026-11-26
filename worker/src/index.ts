@@ -27,6 +27,26 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
+/**
+ * Builds the filename from a recipe title, e.g. "Gefüllte Paprika" -> "gefuellte-paprika".
+ * Umlauts are transliterated instead of dropped, other accents are removed (é -> e).
+ */
+function slugify(title: string): string {
+  return title
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     // Handle CORS preflight
@@ -46,12 +66,21 @@ export default {
 
     // Parse body
     let content: string;
+    let existingSlug: string | undefined;
     try {
-      const body = await request.json() as { content?: unknown };
+      const body = await request.json() as { content?: unknown; slug?: unknown };
       if (typeof body.content !== 'string' || !body.content) {
         return new Response('Missing content field', { status: 400, headers: corsHeaders });
       }
       content = body.content;
+      // When editing, the frontend sends the slug of the existing file so that
+      // exactly this file gets updated (even if the title was changed).
+      if (body.slug !== undefined) {
+        if (typeof body.slug !== 'string' || !/^[\p{L}\p{N}-]+$/u.test(body.slug)) {
+          return new Response('Invalid slug', { status: 400, headers: corsHeaders });
+        }
+        existingSlug = body.slug;
+      }
     } catch {
       return new Response('Invalid JSON body', { status: 400, headers: corsHeaders });
     }
@@ -63,12 +92,10 @@ export default {
     }
 
     const title = titleMatch[1].trim();
-    const slug = title
-      .toLowerCase()
-      .replace(/[^a-z0-9\s-]/g, '')
-      .replace(/\s+/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '');
+    const slug = existingSlug ?? slugify(title);
+    if (!slug) {
+      return new Response('Title does not produce a valid filename', { status: 400, headers: corsHeaders });
+    }
 
     const filename = `${slug}.md`;
     const path = `recipes/${filename}`;
@@ -89,6 +116,9 @@ export default {
     if (checkRes.ok) {
       const existing = await checkRes.json() as { sha: string };
       sha = existing.sha;
+    } else if (existingSlug) {
+      // Editing must never silently create a second file
+      return new Response(`Recipe file not found: ${filename}`, { status: 404, headers: corsHeaders });
     }
 
     // Base64-encode content for GitHub API
