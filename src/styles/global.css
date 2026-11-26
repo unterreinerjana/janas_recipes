@@ -213,14 +213,15 @@ a:hover {
 /* Recipe list */
 .recipe-grid {
   display: grid;
-  gap: 1rem;
+  gap: 0.6rem;
 }
 
 .recipe-card {
+  position: relative;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
-  padding: 1.25rem 1.5rem;
+  padding: 0.75rem 1rem;
   transition: box-shadow 0.15s ease;
 }
 
@@ -229,13 +230,26 @@ a:hover {
 }
 
 .recipe-card h2 {
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 600;
-  margin-bottom: 0.4rem;
+  line-height: 1.35;
+  margin-bottom: 0.35rem;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  overflow-wrap: break-word;
 }
 
 .recipe-card h2 a {
   color: var(--color-text);
+}
+
+/* Stretch the title link over the whole card, so tapping anywhere opens the recipe.
+   It is a normal link, so scrolling over the cards does not open anything. */
+.recipe-card h2 a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
 }
 
 .recipe-card h2 a:hover {
@@ -246,7 +260,7 @@ a:hover {
 .recipe-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.35rem;
   align-items: center;
   font-size: 0.85rem;
   color: var(--color-text-muted);
@@ -259,13 +273,6 @@ a:hover {
   border-radius: 999px;
   font-size: 0.8rem;
   font-weight: 500;
-}
-
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-top: 0.6rem;
 }
 
 .tag {
@@ -286,13 +293,83 @@ a:hover {
 .recipe-header h1 {
   font-size: 2rem;
   font-weight: 700;
+  line-height: 1.25;
   margin-bottom: 0.75rem;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  overflow-wrap: break-word;
 }
 
 .recipe-dates {
   font-size: 0.85rem;
   color: var(--color-text-muted);
   margin-top: 0.75rem;
+}
+
+.recipe-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.share-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.9rem;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.share-btn:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+/* Fixed fields: times, oven and source */
+.recipe-info {
+  margin: -0.5rem 0 1.75rem;
+}
+
+.recipe-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.5rem;
+}
+
+.recipe-time {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+}
+
+.recipe-time dt {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.recipe-time dd {
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.recipe-source {
+  margin-top: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .recipe-content {
@@ -327,9 +404,56 @@ a:hover {
   margin-bottom: 1rem;
 }
 
+/* Ingredients and steps can be ticked off by tapping */
+.recipe-content .checklist > li {
+  cursor: pointer;
+  padding: 0.2rem 0;
+  transition: color 0.15s, opacity 0.15s;
+}
+
+.recipe-content .checklist > li.done {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
+.recipe-content ul.checklist {
+  list-style: none;
+  padding-left: 0;
+}
+
+.recipe-content ul.checklist > li {
+  position: relative;
+  padding-left: 2rem;
+}
+
+.recipe-content ul.checklist > li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.5rem;
+  width: 1.2rem;
+  height: 1.2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fff;
+  border: 2px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-surface);
+}
+
+.recipe-content ul.checklist > li.done::before {
+  content: '✓';
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
 .back-link {
   display: inline-block;
-  margin-bottom: 1.5rem;
+  padding: 0.4rem 0;
   font-size: 0.9rem;
   color: var(--color-text-muted);
 }
@@ -459,4 +583,20 @@ a:hover {
   font-size: 0.85rem;
   color: var(--color-text-muted);
   margin-top: 4rem;
+}
+
+.site-footer .footer-link {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+/* Phones: a bit less side padding so titles and tags fit in one line */
+@media (max-width: 480px) {
+  .container {
+    padding: 1.5rem 1rem;
+  }
+
+  .site-header {
+    padding: 1rem;
+  }
 }

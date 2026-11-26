@@ -13,12 +13,19 @@ export async function getStaticPaths() {
   });
 }
 
+// Set by src/plugins/remark-recipe.mjs from the "Quelle:" / "…zeit:" lines of the recipe
+interface RecipeInfo {
+  times: { label: string; value: string }[];
+  source?: { label: string; url?: string };
+}
+
 interface RecipeFrontmatter {
   title: string;
   tags?: string[];
   category?: string;
   created?: string;
   updated?: string;
+  recipeInfo?: RecipeInfo;
 }
 
 interface RecipeModule {
@@ -29,40 +36,148 @@ interface RecipeModule {
 const { mod } = Astro.props as { mod: RecipeModule };
 const { frontmatter, Content } = mod;
 
-const createdDate = frontmatter.created
-  ? new Date(frontmatter.created).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-  : null;
+const formatDate = (value?: string) =>
+  value ? new Date(value).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }) : null;
 
-const updatedDate = frontmatter.updated
-  ? new Date(frontmatter.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-  : null;
+const createdDate = formatDate(frontmatter.created);
+const updatedDate = formatDate(frontmatter.updated);
+
+const times = frontmatter.recipeInfo?.times ?? [];
+const source = frontmatter.recipeInfo?.source;
 ---
 
-<Layout title={frontmatter.title} description={`Recipe: ${frontmatter.title}`}>
+<Layout title={frontmatter.title} description={`Rezept: ${frontmatter.title}`}>
   <div class="container">
-    <a href={import.meta.env.BASE_URL} class="back-link">← Back to all recipes</a>
+    <div class="recipe-topbar">
+      <a href={import.meta.env.BASE_URL} class="back-link">← Alle Rezepte</a>
+      <button type="button" class="share-btn" id="share-btn" data-title={frontmatter.title}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12" /><path d="m7 8 5-5 5 5" /><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+        </svg>
+        <span id="share-label">Teilen</span>
+      </button>
+    </div>
 
     <div class="recipe-header">
       <h1>{frontmatter.title}</h1>
 
       <div class="recipe-meta">
         {frontmatter.category && <span class="recipe-category">{frontmatter.category}</span>}
-        {(frontmatter.tags ?? []).map((tag) => (
-          <span class="tag">{tag}</span>
-        ))}
+        {(frontmatter.tags ?? [])
+          .filter((tag) => tag.toLowerCase() !== (frontmatter.category ?? '').toLowerCase())
+          .map((tag) => (
+            <span class="tag">{tag}</span>
+          ))}
       </div>
 
       {(createdDate || updatedDate) && (
         <p class="recipe-dates">
-          {createdDate && <span>Created: {createdDate}</span>}
+          {createdDate && <span>Erstellt: {createdDate}</span>}
           {createdDate && updatedDate && <span> · </span>}
-          {updatedDate && <span>Updated: {updatedDate}</span>}
+          {updatedDate && <span>Aktualisiert: {updatedDate}</span>}
         </p>
       )}
     </div>
+
+    {(times.length > 0 || source) && (
+      <div class="recipe-info">
+        {times.length > 0 && (
+          <dl class="recipe-times">
+            {times.map((time) => (
+              <div class="recipe-time">
+                <dt>{time.label}</dt>
+                <dd>{time.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {source && (
+          <p class="recipe-source">
+            Quelle: {source.url
+              ? <a href={source.url} target="_blank" rel="noopener noreferrer">{source.label}</a>
+              : source.label}
+          </p>
+        )}
+      </div>
+    )}
 
     <div class="recipe-content">
       <Content />
     </div>
   </div>
 </Layout>
+
+<script>
+  // --- Keep the screen on while a recipe is open ---
+  let wakeLock: WakeLockSentinel | null = null;
+
+  async function keepScreenOn() {
+    if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    if (wakeLock && !wakeLock.released) return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+    } catch {
+      // Not allowed right now (e.g. battery saver) – the page still works normally
+    }
+  }
+
+  // The browser releases the lock when the tab is hidden, so request it again on return
+  document.addEventListener('visibilitychange', keepScreenOn);
+  window.addEventListener('pageshow', keepScreenOn);
+  keepScreenOn();
+
+  // --- Tick off ingredients and steps ---
+  // Deliberately not stored anywhere: opening a recipe always starts with nothing ticked.
+  document.querySelectorAll<HTMLElement>('.recipe-content .checklist').forEach((list) => {
+    const items = Array.from(list.children).filter((el): el is HTMLLIElement => el instanceof HTMLLIElement);
+
+    const toggle = (item: HTMLLIElement) => {
+      const done = item.classList.toggle('done');
+      item.setAttribute('aria-checked', String(done));
+    };
+
+    items.forEach((item) => {
+      item.setAttribute('role', 'checkbox');
+      item.setAttribute('aria-checked', 'false');
+      item.tabIndex = 0;
+      item.addEventListener('keydown', (event) => {
+        if (event.target === item && (event.key === ' ' || event.key === 'Enter')) {
+          event.preventDefault();
+          toggle(item);
+        }
+      });
+    });
+
+    list.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      if (target.closest('a')) return; // links inside a step still work
+      const item = items.find((li) => li.contains(target));
+      if (item) toggle(item);
+    });
+  });
+
+  // --- Share ---
+  const shareBtn = document.getElementById('share-btn') as HTMLButtonElement | null;
+  const shareLabel = document.getElementById('share-label');
+
+  shareBtn?.addEventListener('click', async () => {
+    const url = location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: shareBtn.dataset.title, url });
+      } catch {
+        // Share sheet was closed – nothing to do
+      }
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      if (shareLabel) {
+        shareLabel.textContent = 'Link kopiert';
+        setTimeout(() => (shareLabel.textContent = 'Teilen'), 2000);
+      }
+    } catch {
+      window.prompt('Link zum Rezept:', url);
+    }
+  });
+</script>

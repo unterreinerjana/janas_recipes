@@ -6,23 +6,22 @@ interface Props {
   description?: string;
 }
 
-const { title, description = "A collection of delicious recipes" } = Astro.props;
+const { title, description = "Eine Sammlung leckerer Rezepte" } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="de">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
-    <title>{title} | Jana's Recipes</title>
+    <title>{title} | Janas Rezepte</title>
   </head>
   <body>
     <header class="site-header">
       <nav>
-        <a href={import.meta.env.BASE_URL} class="logo">🍴 Jana's Recipes</a>
-        <a href={import.meta.env.BASE_URL} class="nav-link">All Recipes</a>
-        <a href={`${import.meta.env.BASE_URL}/admin`} class="nav-link">Admin</a>
+        <a href={import.meta.env.BASE_URL} class="logo">🍴 Janas Rezepte</a>
+        <a href={import.meta.env.BASE_URL} class="nav-link">Alle Rezepte</a>
       </nav>
     </header>
 
@@ -31,7 +30,8 @@ const { title, description = "A collection of delicious recipes" } = Astro.props
     </main>
 
     <footer class="site-footer">
-      <p>Jana's Recipes — a simple Markdown-based recipe manager</p>
+      <p>Janas Rezepte – eine einfache Rezeptsammlung auf Markdown-Basis</p>
+      <p><a href={`${import.meta.env.BASE_URL}/admin`} class="footer-link">Admin</a></p>
     </footer>
   </body>
 </html>

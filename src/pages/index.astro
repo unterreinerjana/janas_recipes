@@ -65,7 +65,7 @@ const sortedCategoryKeys = Object.keys(byCategory).sort();
 const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].sort();
 ---
 
-<Layout title="All Recipes">
+<Layout title="Alle Rezepte">
   <div class="container">
     <h1 class="page-title">Alle Rezepte</h1>
 
@@ -97,18 +97,16 @@ const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].so
       <div class="recipe-grid" id="recipe-grid">
         {recipes.map((recipe) => (
           <article class="recipe-card" data-category={recipe.category} data-search={recipe.searchText}>
+            <!-- The link covers the whole card (see .recipe-card h2 a::after) -->
             <h2><a href={`${import.meta.env.BASE_URL}/recipes/${recipe.slug}`}>{recipe.title}</a></h2>
-            <div class="recipe-meta">
-              {recipe.category && <span class="recipe-category">{recipe.category}</span>}
-              {recipe.updated && (
-                <span>Aktualisiert {new Date(recipe.updated).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
-              )}
-            </div>
-            {recipe.tags.length > 0 && (
-              <div class="tags">
-                {recipe.tags.map((tag) => (
-                  <span class="tag">{tag}</span>
-                ))}
+            {(recipe.category || recipe.tags.length > 0) && (
+              <div class="recipe-meta">
+                {recipe.category && <span class="recipe-category">{recipe.category}</span>}
+                {recipe.tags
+                  .filter((tag) => tag.toLowerCase() !== recipe.category.toLowerCase())
+                  .map((tag) => (
+                    <span class="tag">{tag}</span>
+                  ))}
               </div>
             )}
           </article>
@@ -183,9 +181,10 @@ const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].so
 
   buttons.forEach(btn => {
     btn.addEventListener('click', () => {
-      selectedCategory = btn.dataset.category ?? '';
-      buttons.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+      const category = btn.dataset.category ?? '';
+      // Tapping the active filter again switches it off (back to "Alle")
+      selectedCategory = category && category === selectedCategory ? '' : category;
+      buttons.forEach(b => b.classList.toggle('active', (b.dataset.category ?? '') === selectedCategory));
       applyFilters();
     });
   });
