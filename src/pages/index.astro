@@ -22,7 +22,7 @@ interface RecipeModule {
 
 // Normalize text for searching: lowercase, strip accents/umlauts so "kase" finds "Käse"
 const normalize = (text: string) =>
-  text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
+  text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 
 const recipes = Object.entries(recipeFiles).map(([filepath, mod]) => {
   const module = mod as RecipeModule;
@@ -119,7 +119,7 @@ const categories = [...new Set(recipes.map(r => r.category).filter(Boolean))].so
   const noResults = document.getElementById('no-results');
 
   const normalize = (text: string) =>
-    text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
+    text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 
   let selectedCategory = '';
 
