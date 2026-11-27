@@ -7,7 +7,12 @@
  *
  * Required Worker secrets (set via `wrangler secret put`):
  *   ADMIN_PASSWORD  — must match the password stored in the frontend localStorage
- *   GITHUB_TOKEN    — GitHub Personal Access Token with `repo` scope
+ *   GITHUB_TOKEN    — fine-grained GitHub token, only for this repo, "Contents: Read and write"
+ *
+ * Optional secrets for an e-mail alert when the admin gets locked (via https://resend.com):
+ *   RESEND_API_KEY  — API key of the Resend account
+ *   ALERT_EMAIL     — address that receives the alert (must be the Resend account's address
+ *                     as long as no own domain is verified in Resend)
  */
 
 interface Env {
@@ -15,9 +20,16 @@ interface Env {
   GITHUB_TOKEN: string;
   GITHUB_REPO: string; // set in wrangler.toml, e.g. "unterreinerjana/janas_recipes"
   RATE_LIMIT: KVNamespace;
+  RESEND_API_KEY?: string;
+  ALERT_EMAIL?: string;
 }
 
 const MAX_SAVES_PER_DAY = 35;
+
+// Brute-force protection
+const MAX_FAILS_PER_IP = 3;          // after 3 wrong passwords from one IP address ...
+const IP_LOCK_SECONDS = 60 * 60;     // ... this address is locked for 1 hour
+const MAX_FAILS_PER_DAY = 10;        // 10 wrong passwords in total lock the admin for the rest of the day (UTC)
 
 const ALLOWED_ORIGIN = 'https://unterreinerjana.github.io';
 
@@ -40,15 +52,83 @@ function slugify(title: string): string {
     .replace(/ü/g, 'ue')
     .replace(/ß/g, 'ss')
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9\s-]/g, '')
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
 }
 
+/** Compares the password in constant time, so the response time does not reveal anything. */
+function isAuthorized(request: Request, env: Env): boolean {
+  const encoder = new TextEncoder();
+  const given = encoder.encode(request.headers.get('Authorization') ?? '');
+  const expected = encoder.encode(`Bearer ${env.ADMIN_PASSWORD}`);
+  if (given.byteLength !== expected.byteLength) return false;
+  return crypto.subtle.timingSafeEqual(given, expected);
+}
+
+async function readCount(env: Env, key: string): Promise<number> {
+  return parseInt((await env.RATE_LIMIT.get(key)) ?? '0', 10) || 0;
+}
+
+interface LockInfo {
+  ip: string;
+  ipFails: number;
+  dayFails: number;
+}
+
+/** Sends an e-mail via Resend. Does nothing if the optional secrets are not set. */
+async function sendLockAlert(env: Env, request: Request, info: LockInfo): Promise<void> {
+  if (!env.RESEND_API_KEY || !env.ALERT_EMAIL) return;
+
+  const time = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' });
+  const country = (request.cf as { country?: string } | undefined)?.country ?? 'unbekannt';
+  const userAgent = request.headers.get('User-Agent') ?? 'unbekannt';
+  const locks = [
+    info.ipFails >= MAX_FAILS_PER_IP ? `- diese IP-Adresse für ${IP_LOCK_SECONDS / 60} Minuten` : '',
+    info.dayFails >= MAX_FAILS_PER_DAY ? '- der gesamte Admin-Bereich bis Mitternacht (UTC)' : '',
+  ].filter(Boolean);
+
+  const text = [
+    'Im Admin-Bereich von Janas Rezepte wurde mehrmals ein falsches Passwort eingegeben.',
+    '',
+    `Zeitpunkt: ${time} (deutsche Zeit)`,
+    `IP-Adresse: ${info.ip} (Land: ${country})`,
+    `Browser: ${userAgent}`,
+    `Fehlversuche von dieser IP-Adresse: ${info.ipFails}`,
+    `Fehlversuche heute insgesamt: ${info.dayFails} von ${MAX_FAILS_PER_DAY}`,
+    '',
+    'Gesperrt:',
+    ...locks,
+    '',
+    'Warst du das selbst (z. B. vertippt), kannst du diese Mail ignorieren.',
+    'Wenn nicht, ändere das Admin-Passwort: im Ordner "worker" den Befehl',
+    '"npx wrangler secret put ADMIN_PASSWORD" ausführen.',
+  ].join('\n');
+
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: 'Janas Rezepte <onboarding@resend.dev>',
+        to: [env.ALERT_EMAIL],
+        subject: 'Janas Rezepte: Admin-Bereich nach Fehlversuchen gesperrt',
+        text,
+      }),
+    });
+    if (!res.ok) console.error('Alert e-mail failed:', res.status, await res.text());
+  } catch (err) {
+    console.error('Alert e-mail failed:', err);
+  }
+}
+
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     // Handle CORS preflight
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders });
@@ -58,10 +138,37 @@ export default {
       return new Response('Method Not Allowed', { status: 405, headers: corsHeaders });
     }
 
+    // Brute-force protection: refuse everything while locked, even the correct password
+    const ip = request.headers.get('CF-Connecting-IP') ?? 'unbekannt';
+    const today = new Date().toISOString().slice(0, 10);
+    const ipKey = `fail:ip:${ip}`;
+    const dayKey = `fail:day:${today}`;
+    const [ipFails, dayFails] = await Promise.all([readCount(env, ipKey), readCount(env, dayKey)]);
+
+    if (ipFails >= MAX_FAILS_PER_IP || dayFails >= MAX_FAILS_PER_DAY) {
+      return new Response(
+        'Zu viele falsche Passwörter – der Admin-Bereich ist vorübergehend gesperrt. Bitte später erneut versuchen.',
+        { status: 429, headers: corsHeaders }
+      );
+    }
+
     // Verify Bearer token
-    const authHeader = request.headers.get('Authorization');
-    if (!authHeader || authHeader !== `Bearer ${env.ADMIN_PASSWORD}`) {
+    if (!isAuthorized(request, env)) {
+      const info: LockInfo = { ip, ipFails: ipFails + 1, dayFails: dayFails + 1 };
+      await Promise.all([
+        env.RATE_LIMIT.put(ipKey, String(info.ipFails), { expirationTtl: IP_LOCK_SECONDS }),
+        env.RATE_LIMIT.put(dayKey, String(info.dayFails), { expirationTtl: 172800 }), // 48h TTL
+      ]);
+      // Send one e-mail at the moment a lock starts (not for every single attempt)
+      if (info.ipFails === MAX_FAILS_PER_IP || info.dayFails === MAX_FAILS_PER_DAY) {
+        ctx.waitUntil(sendLockAlert(env, request, info));
+      }
       return new Response('Unauthorized', { status: 401, headers: corsHeaders });
+    }
+
+    // Correct password: forget earlier typos from this address
+    if (ipFails > 0) {
+      ctx.waitUntil(env.RATE_LIMIT.delete(ipKey));
     }
 
     // Parse body
@@ -129,8 +236,7 @@ export default {
     );
 
     // Check daily rate limit
-    const today = new Date().toISOString().slice(0, 10);
-    const currentCount = parseInt((await env.RATE_LIMIT.get(today)) ?? '0', 10);
+    const currentCount = await readCount(env, today);
     if (currentCount >= MAX_SAVES_PER_DAY) {
       return new Response('Too Many Requests', { status: 429, headers: corsHeaders });
     }
