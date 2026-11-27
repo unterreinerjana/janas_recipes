@@ -564,6 +564,29 @@ a:hover {
   font-size: 0.9rem;
 }
 
+/* Label left, save button right, directly above the Markdown field */
+.editor-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.form-group .editor-header label {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.editor-header .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.form-group .status-msg {
+  margin: 0 0 0.75rem;
+}
+
 .form-group textarea {
   width: 100%;
   height: 480px;
@@ -722,5 +745,9 @@ a:hover {
 
   .site-header {
     padding: 1.25rem 1rem 0;
+  }
+
+  .admin-form {
+    padding: 1rem;
   }
 }
