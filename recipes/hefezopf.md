@@ -1,4 +1,4 @@
-﻿---
+---
 title: Hefezopf
 tags: [Gebäck, süß, Hefe]
 category: Gebäck
@@ -15,7 +15,7 @@ Ruhezeit: 2 h
 Koch-/Backzeit: 35 Min bei 180 °C Ober-/Unterhitze  
 Gesamt: 3 h 05 Min  
 
-Ein süßer Hefezopf mit Rosinen aus lockerem Hefeteig.
+Ein süßer Hefezopf mit Rosinen aus Hefeteig.
 
 ## Zutaten
 
