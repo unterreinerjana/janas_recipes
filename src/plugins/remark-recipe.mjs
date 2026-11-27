@@ -8,8 +8,41 @@
  *    "Gesamt:" out of the text and stores them in `frontmatter.recipeInfo`, so the
  *    recipe page can show them as fixed fields,
  *  - marks the lists under "Zutaten" and "Zubereitung" with the class "checklist",
- *    so ingredients and steps can be ticked off.
+ *    so ingredients and steps can be ticked off,
+ *  - security: raw HTML in a recipe is shown as plain text instead of being executed,
+ *    and links with other protocols than http(s)/mailto/tel (e.g. "javascript:") are disabled.
  */
+
+const BLOCK_PARENTS = new Set(['root', 'blockquote', 'listItem', 'footnoteDefinition']);
+const SAFE_PROTOCOLS = ['http', 'https', 'mailto', 'tel'];
+
+/** True for relative links and http(s)/mailto/tel links. */
+const isSafeUrl = (url) => {
+  // Browsers ignore control characters and spaces inside the protocol ("java script:")
+  const compact = [...(url ?? '')].filter((char) => char.charCodeAt(0) > 32).join('');
+  const protocol = compact.match(/^([a-z][a-z0-9+.-]*):/i);
+  return !protocol || SAFE_PROTOCOLS.includes(protocol[1].toLowerCase());
+};
+
+/** Turns raw HTML into visible text and disables unsafe links, in the whole tree. */
+function neutralize(node) {
+  if (!Array.isArray(node.children)) return;
+  node.children = node.children.map((child) => {
+    if (child.type === 'html') {
+      const text = { type: 'text', value: child.value };
+      return BLOCK_PARENTS.has(node.type) ? { type: 'paragraph', children: [text] } : text;
+    }
+    if (!isSafeUrl(child.url)) {
+      // An image with an unsafe address is replaced by its description
+      // (Astro would try to load "#" as a local image file)
+      if (child.type === 'image') return { type: 'text', value: child.alt ?? '' };
+      if (child.type === 'link') child.url = '#';
+      if (child.type === 'definition') child.url = 'about:blank';
+    }
+    neutralize(child);
+    return child;
+  });
+}
 
 const FIELD_LINE = /^(Quelle|Arbeitszeit|Ruhezeit|Koch-\/Backzeit|Gesamt)\s*:\s*(.*)$/i;
 const CHECKLIST_SECTION = /^(Zutaten|Zubereitung)/i;
@@ -63,7 +96,8 @@ function joinLines(lines) {
 
 function sourceFromLine(value, nodes) {
   const link = findLink(nodes);
-  const url = link?.url ?? (/^https?:\/\//.test(value) ? value : undefined);
+  const candidate = link?.url ?? (/^https?:\/\//.test(value) ? value : undefined);
+  const url = candidate && candidate !== '#' && isSafeUrl(candidate) ? candidate : undefined;
   let label = value;
   if (url && value === url) {
     try {
@@ -125,6 +159,8 @@ function buildRecipeInfo(fields) {
 
 export default function remarkRecipe() {
   return (tree, file) => {
+    neutralize(tree);
+
     const children = tree.children;
     const isHeading = (node, depth) => node.type === 'heading' && node.depth === depth;
     let ingredientsIndex = children.findIndex(
